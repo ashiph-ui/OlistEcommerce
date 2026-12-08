@@ -1,0 +1,129 @@
+version: 2
+
+models:
+  - name: int_payments_aggregated_to_orders
+    description: One row per order. All grouped by order_id. payment_sequential aggregated by COUNT to payment_count, payment_value aggregated by SUM to total_payment value and payment_installments aggregated by MAX to max_installments.
+  
+    columns:
+      - name: order_id
+        description: Unique identifier, one unique order_id per row
+        data_tests: 
+          - not_null
+          - unique
+
+      - name: payment_count
+        description: Number of payment rows for the order (COUNT of payment rows).
+
+      - name: total_payment_value
+        description: Total payment made across all installments (SUM of payment values per order)
+
+      - name: max_installments
+        description: Maximum number of installments made per order (MAX of payment installments)
+
+  - name: int_reviews_deduped_to_orders
+    description: >
+      One row per order that has a review. Some orders have more than one review,
+      so only the latest is kept (latest review_answer_at, ties broken by review_id).
+      There are fewer rows than orders because 768 orders have no review, so join
+      this model to orders with a left join.
+
+    columns:
+      - name: order_id
+        description: Unique identifier, one unique order_id per row
+        data_tests:
+          - not_null
+          - unique
+
+      - name: review_id
+        description: >
+          Identifier of the review that was kept. Unique within an order but NOT
+          across the table, because the same review_id can be attached to several orders.
+
+      - name: review_title
+        description: Title of the review left by the customer (often null)
+
+      - name: review_message
+        description: Text of the review left by the customer (often null)
+
+      - name: review_score
+        description: Score from 1 to 5 given by the customer in the kept review
+
+      - name: review_creation_at
+        description: Date the review survey was sent to the customer (always midnight, so date only)
+
+      - name: review_answer_at
+        description: Timestamp when the customer answered the review survey. Used to pick the latest review.
+
+  - name: int_order_items_enriched
+    description: >
+      One row per order item (order_id + order_item_id), with product, category
+      and seller attributes added. All dimensions are left joined, so no item is
+      ever dropped: the row count always equals stg_olist__items.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - order_id
+              - order_item_id
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('stg_olist__items')
+
+    columns:
+      - name: order_id
+        description: The order this item belongs to. Repeats once per item in the order.
+        data_tests:
+          - not_null
+
+      - name: order_item_id
+        description: Position of the item within its order (1, 2, 3...). Unique only together with order_id.
+        data_tests:
+          - not_null
+
+      - name: product_id
+        description: Product sold. Taken from items (the left table), so it is never null even if the product has no match.
+
+      - name: seller_id
+        description: Seller who sold the item. Taken from items (the left table).
+
+      - name: price
+        description: Price of this item.
+
+      - name: freight_value
+        description: Freight cost for this item. Split across items when an order has several.
+
+      - name: shipping_limit_at
+        description: Deadline for the seller to hand the item over to the carrier.
+
+      - name: product_category
+        description: >
+          Product category in Portuguese. Null for 610 products where Olist did
+          not record a category.
+
+      - name: product_category_english
+        description: >
+          Product category in English, from the translation table. Null when
+          product_category is null, and also for 13 products whose category
+          (pc_gamer, portateis_cozinha_e_preparadores_de_alimentos) is missing
+          from the translation table.
+
+      - name: product_weight_g
+        description: Product weight in grams.
+
+      - name: product_length_cm
+        description: Product length in centimetres.
+
+      - name: product_height_cm
+        description: Product height in centimetres.
+
+      - name: product_width_cm
+        description: Product width in centimetres.
+
+      - name: seller_zip
+        description: First 5 digits of the seller's zip code.
+
+      - name: seller_city
+        description: Seller's city.
+
+      - name: seller_state
+        description: Seller's state (2-letter code).
